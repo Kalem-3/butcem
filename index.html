@@ -103,7 +103,7 @@ section{margin-bottom:22px}
 .fx{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);font-size:15px}
 .fx:first-child{border-top:0}
 .fx input{width:24px;height:24px;accent-color:var(--ink)}
-.fx .amt{margin-left:auto;font-weight:600}
+.fx .amt{margin-left:auto;font-weight:600;white-space:nowrap}
 .fx.done span:not(.amt){text-decoration:line-through;color:var(--muted)}
 
 /* Harcamalar */
@@ -231,6 +231,16 @@ section{margin-bottom:22px}
   <button class="btn ghost" id="cancelMove">Vazgeç</button>
 </div>
 
+<!-- Taksit -->
+<div class="sheet" id="tkSheet" role="dialog" aria-label="Taksit toplamı">
+  <div class="grab"></div>
+  <h3 id="tkTitle">Taksit toplamı</h3>
+  <p class="muted" style="margin-top:-6px">Banka uygulamasındaki o ayın toplam taksit tutarını yaz. Zarflardan ayrı tutulur, birikimden düşülür.</p>
+  <input class="amount num" id="tkAmt" inputmode="decimal" placeholder="0 ₺" autocomplete="off" aria-label="Taksit toplamı">
+  <button class="btn primary" id="saveTk">Taksiti kaydet</button>
+  <button class="btn ghost" id="cancelTk">Vazgeç</button>
+</div>
+
 <!-- Ayarlar -->
 <div class="sheet" id="setSheet" role="dialog" aria-label="Ayarlar">
   <div class="grab"></div>
@@ -243,7 +253,7 @@ section{margin-bottom:22px}
     <div class="set-row"><label for="sOutN">🍽️ Dışarıda yemek, haftada kaç kez</label><input id="sOutN" inputmode="numeric"></div>
     <div class="set-row"><label for="sOutMax">🍽️ Tek seferde en fazla (₺)</label><input id="sOutMax" inputmode="numeric"></div>
     <div class="set-row"><label for="sOutWknd">🍽️ Sadece hafta sonu</label><input id="sOutWknd" type="checkbox" style="width:24px;height:24px"></div></div>
-  <div class="box"><h4>Kart taksitleri</h4>
+  <div class="box"><h4>Kart taksitleri (gelecek aylar)</h4>
     <p class="muted" style="margin-top:0">Zarflardan ayrı tutulur, birikimden düşülür. Her satıra bir ay: <b>2027-01=4458</b></p>
     <textarea id="sTaksit" rows="6" aria-label="Taksitler" style="width:100%;border:1.5px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:10px;font-size:14px;font-family:ui-monospace,monospace"></textarea></div>
   <button class="btn primary" id="saveSet">Ayarları kaydet</button>
@@ -262,7 +272,8 @@ section{margin-bottom:22px}
 'use strict';
 /* ---------- Zarflar ---------- */
 const CATS = [
-  {id:'disari',  ad:'Dışarıda yemek', em:'🍽️', limit:4000, c:'#e4572e', t:'#fde6df'},
+  {id:'disari',  ad:'Dışarıda yemek', em:'🍽️', limit:3000, c:'#e4572e', t:'#fde6df'},
+  {id:'kahve',   ad:'Kahve & kafe',   em:'☕', limit:2000, c:'#8a5a3c', t:'#f3e7de'},
   {id:'siparis', ad:'Yemek siparişi', em:'🛵', limit:2000, c:'#ef8a17', t:'#feefd9'},
   {id:'market',  ad:'Market',         em:'🛒', limit:2000, c:'#2b9e4b', t:'#e0f4e5'},
   {id:'mazot',   ad:'Mazot',          em:'⛽', limit:5000, c:'#2f6db5', t:'#e0ebf8'},
@@ -315,6 +326,11 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const readNum=v=>{ const x=parseFloat(String(v).replace(/\s/g,'').replace(/\./g,'').replace(',','.').replace(/[^\d.]/g,'')); return isFinite(x)?Math.round(x*100)/100:0; };
 
 let db=load(), viewMonth=monthKey(new Date());
+(function migrate(){ const st=db.settings; if(!(st.v>=2)){
+  if(+st.limits.disari===4000){ st.limits.disari=3000; st.limits.kahve=2000; }
+  const KAHVE=/kahve|coffee|cafe|kafe|bybado|by bado|starbucks|lavazza/i;
+  db.tx.forEach(t=>{ if(t.cat==='disari' && (t.id==='ara1'||t.id==='ara7'||(KAHVE.test(t.note||'') && t.amt<600))) t.cat='kahve'; });
+  st.v=2; save(); } })();
 let selCat=null, catFilter=null, pendingTx=null, mvFrom=null, mvTo=null;
 
 /* ---------- Uyarılar ---------- */
@@ -413,7 +429,8 @@ function render(){
   $('#fixedSec').innerHTML=`<div class="sh"><h2>Sabit ödemeler</h2></div><div class="list">`+sab.map(c=>{
     const paid=list.some(t=>t.cat===c.id&&t.sabit);
     return `<label class="fx ${paid?'done':''}"><input type="checkbox" data-fix="${c.id}" ${paid?'checked':''}><span>${c.em} ${c.ad}</span><span class="amt num">${TL(base(c.id))}</span></label>`; }).join('')
-    +(tk?`<div class="fx"><span style="width:24px;text-align:center">💳</span><span>Kart taksitleri</span><span class="amt num">${TL(tk)}</span></div>`:'')+`</div>`;
+    +`<button class="fx tkrow" id="tkRow" style="width:100%;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;cursor:pointer;text-align:left"><span style="width:24px;text-align:center">💳</span><span>Kart taksitleri<br><span class="muted">${tk?'Bu ayın toplamı · değiştirmek için dokun':'Bu ayın toplamını girmek için dokun'}</span></span><span class="amt num">${tk?TL(tk):'＋ Gir'}</span></button>`+`</div>`;
+  $('#tkRow').onclick=()=>{ $('#tkAmt').value=taksitOf(m)||''; $('#tkTitle').textContent=monthLabel(m)+' taksit toplamı'; openSheet('#tkSheet'); setTimeout(()=>$('#tkAmt').focus(),280); };
   $$('[data-fix]').forEach(cb=>cb.onchange=()=>{ const id=cb.dataset.fix;
     if(cb.checked){ db.tx.push({id:uid(),ts:Date.now(),date:isCur?dayKey(today):m+'-01',amt:base(id),cat:id,note:'Sabit ödeme',sabit:true}); toast(catOf(id).em+' '+catOf(id).ad+' ödendi'); }
     else db.tx=db.tx.filter(t=>!(t.cat===id&&t.sabit&&t.date.slice(0,7)===m));
@@ -434,10 +451,11 @@ function renderTx(){
     if(t.k==='mv'){ const f=catOf(t.from), to=catOf(t.to);
       h+=`<div class="tx"><div class="ic" style="background:var(--paper)">⇄</div><div class="mid"><div>Bütçe aktarımı</div><div>${f.em} ${f.ad} → ${to.em} ${to.ad}</div></div><div class="amt mv num">${TL(t.amt)}</div><button data-unmv="${t.id}" aria-label="Aktarımı geri al">↩︎</button></div>`; return; }
     const c=catOf(t.cat);
-    h+=`<div class="tx"><div class="ic" style="${vars(c)}">${c.em}</div><div class="mid"><div>${esc(c.ad)}</div><div>${esc(t.note||'')}</div></div><div class="amt num">${TL(t.amt)}</div><button data-del="${t.id}" aria-label="Sil">🗑</button></div>`; });
+    h+=`<div class="tx" data-edit="${t.id}" style="cursor:pointer"><div class="ic" style="${vars(c)}">${c.em}</div><div class="mid"><div>${esc(c.ad)}</div><div>${t.note?esc(t.note):'<span style="opacity:.6">✎ Not ekle</span>'}</div></div><div class="amt num">${TL(t.amt)}</div><button data-del="${t.id}" aria-label="Sil">🗑</button></div>`; });
   h+='</div>';
   $('#txSec').innerHTML=h.replace(/<div class="list"><\/div>/g,'');
   const cf=$('#clrF'); if(cf) cf.onclick=()=>{catFilter=null; render();};
+  $$('[data-edit]').forEach(r=>r.onclick=e=>{ if(e.target.closest('button')) return; const t=db.tx.find(x=>x.id===r.dataset.edit); if(t) openAdd(t); });
   $$('[data-del]').forEach(b=>b.onclick=()=>{ const t=db.tx.find(x=>x.id===b.dataset.del); if(!t) return; db.tx=db.tx.filter(x=>x.id!==t.id); save(); render(); toast('Silindi · '+TL(t.amt)); });
   $$('[data-unmv]').forEach(b=>b.onclick=()=>{ db.moves=db.moves.filter(x=>x.id!==b.dataset.unmv); save(); render(); toast('Aktarım geri alındı'); });
 }
@@ -458,16 +476,23 @@ function closeSheets(){ $$('.sheet').forEach(s=>s.classList.remove('open')); $('
 function chipsHtml(filter){ return CATS.filter(filter||(()=>true)).map(c=>`<button class="chip" data-c="${c.id}" style="${vars(c)}"><span>${c.em}</span>${c.ad}</button>`).join(''); }
 
 /* Harcama ekle */
-function openAdd(){
-  selCat=catFilter; $('#amt').value=''; $('#note').value='';
-  $('#date').value = viewMonth===monthKey(new Date()) ? dayKey(new Date()) : viewMonth+'-01';
+let editId=null;
+function openAdd(edit){
+  editId = edit&&edit.id ? edit.id : null;
+  selCat = editId ? edit.cat : catFilter;
+  $('#amt').value = editId ? String(edit.amt).replace('.',',') : ''; $('#note').value = editId ? (edit.note||'') : '';
+  $('#date').value = editId ? edit.date : (viewMonth===monthKey(new Date()) ? dayKey(new Date()) : viewMonth+'-01');
+  $('#addSheet h3').textContent = editId ? 'Harcamayı düzenle' : 'Ne harcadın?';
+  $('#saveTx').textContent = editId ? 'Değişiklikleri kaydet' : 'Harcamayı kaydet';
   $('#chips').innerHTML=chipsHtml();
   $$('#chips .chip').forEach(b=>{ b.classList.toggle('on',b.dataset.c===selCat); b.onclick=()=>{ selCat=b.dataset.c; $$('#chips .chip').forEach(x=>x.classList.toggle('on',x===b)); }; });
-  openSheet('#addSheet'); setTimeout(()=>$('#amt').focus(),280);
+  openSheet('#addSheet'); if(!editId) setTimeout(()=>$('#amt').focus(),280);
 }
 function trySave(){
   const amt=readNum($('#amt').value); if(!(amt>0)){ toast('Önce tutarı yaz'); $('#amt').focus(); return; }
   if(!selCat){ toast('Hangi zarftan harcadığını seç'); return; }
+  if(editId){ const t=db.tx.find(x=>x.id===editId); if(t){ Object.assign(t,{amt,cat:selCat,date:$('#date').value||t.date,note:$('#note').value.trim()}); save(); }
+    editId=null; closeSheets(); render(); toast('✎ Harcama güncellendi'); return; }
   pendingTx={id:uid(),ts:Date.now(),date:$('#date').value||dayKey(new Date()),amt,cat:selCat,note:$('#note').value.trim()};
   const w=txAlerts(pendingTx);
   if(w.length){ $('#warnList').innerHTML=w.map(a=>`<div class="al ${a.lv}"><div>${a.t}</div></div>`).join('');
@@ -517,13 +542,16 @@ function saveSettings(){ const st=db.settings; st.maas=readNum($('#sMaas').value
 /* ---------- Olaylar ---------- */
 $('#fab').onclick=openAdd; $('#cancelTx').onclick=closeSheets; $('#sheetBg').onclick=closeSheets; $('#saveTx').onclick=trySave;
 $('#amt').addEventListener('keydown',e=>{ if(e.key==='Enter') trySave(); });
+$('#cancelTx').onclick=()=>{ editId=null; closeSheets(); };
 $('#warnCancel').onclick=()=>{ pendingTx=null; closeSheets(); toast('İyi karar 👏'); };
 $('#warnOk').onclick=commit;
+$('#saveTk').onclick=()=>{ const v=readNum($('#tkAmt').value); if(v>0) db.settings.taksit[viewMonth]=v; else delete db.settings.taksit[viewMonth]; save(); closeSheets(); render(); toast('💳 '+monthLabel(viewMonth)+' taksiti: '+TL(v)); };
+$('#cancelTk').onclick=closeSheets; $('#tkAmt').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#saveTk').click(); });
 $('#btnMove').onclick=openMove; $('#cancelMove').onclick=closeSheets; $('#saveMove').onclick=saveMove; $('#mvAmt').addEventListener('input',syncMove);
 $('#prevM').onclick=()=>{ viewMonth=shiftMonth(viewMonth,-1); catFilter=null; render(); };
 $('#nextM').onclick=()=>{ viewMonth=shiftMonth(viewMonth,1); catFilter=null; render(); };
 $('#btnSettings').onclick=openSettings; $('#closeSet').onclick=closeSheets; $('#saveSet').onclick=saveSettings;
-$('#exportBtn').onclick=()=>{ const b=new Blob([JSON.stringify(db,null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='butcem-yedek-'+dayKey(new Date())+'.json'; document.body.appendChild(a); a.click(); a.remove(); };
+$('#exportBtn').onclick=()=>{ const b=new Blob([JSON.stringify(db,null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='butcem-yedek-'+dayKey(new Date())+'.json'; document.body.appendChild(a); a.click(); a.remove(); db.lastBackupN=db.tx.length; save(); toast('💾 Yedek indirildi'); };
 $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result);
     if(d.settings){ db.settings=Object.assign({},DEFAULTS,d.settings); db.settings.limits=Object.assign({},DEFAULTS.limits,d.settings.limits||{}); }
@@ -536,6 +564,8 @@ $('#notifBtn').onclick=async()=>{ if(!('Notification' in window)){ toast("Bildir
   const p=await Notification.requestPermission(); toast(p==='granted'?'🔔 Bildirimler açık: bir zarf aşılınca haber vereceğim':'Bildirim izni verilmedi'); };
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+(function backupNudge(){ const n=db.tx.length, last=db.lastBackupN||0; if(n-last>=30) setTimeout(()=>toast('💾 Son yedekten beri '+(n-last)+' harcama girdin. Ayarlar\'dan yedek indirmeyi unutma.'),1500); })();
 if(!db.settings.maas&&!db.tx.length) setTimeout(()=>toast("Hoş geldin! ⚙️ Ayarlar'dan maaşını ve taksitlerini gir."),700);
 render();
 </script>
